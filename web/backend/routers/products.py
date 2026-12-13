@@ -163,6 +163,8 @@ async def list_products(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=10000),
 ) -> ProductPaginationOut:
+    if current_user.role == UserRole.VITRINE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     stmt = select(Product).order_by(Product.id.desc())
 
     if only_inactive:
@@ -253,6 +255,8 @@ async def get_product(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> ProductOut:
+    if current_user.role == UserRole.VITRINE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     product = await session.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
@@ -269,6 +273,8 @@ async def get_product_inventory(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> list[ProductInventoryOut]:
+    if current_user.role == UserRole.VITRINE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     from sqlalchemy import func
     from app.models.inventory import Inventory
     from app.models.display_inventory import DisplayInventory

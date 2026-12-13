@@ -53,6 +53,8 @@ async def get_store_inventory(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
 ) -> PaginatedInventoryResponse:
+    if current_user.role == UserRole.VITRINE:
+        raise HTTPException(status_code=403, detail="Access denied")
     if current_user.role == UserRole.SELLER and current_user.store_id != store_id:
         raise HTTPException(status_code=403, detail="Access denied")
 

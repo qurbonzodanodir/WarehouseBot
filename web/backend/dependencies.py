@@ -114,4 +114,5 @@ class RoleChecker:
 AdminUser = Annotated[User, Depends(RoleChecker([UserRole.ADMIN, UserRole.OWNER]))]
 OwnerUser = Annotated[User, Depends(RoleChecker([UserRole.OWNER]))]
 WarehouseUser = Annotated[User, Depends(RoleChecker([UserRole.WAREHOUSE, UserRole.OWNER]))]
+VitrineUser = Annotated[User, Depends(RoleChecker([UserRole.VITRINE, UserRole.OWNER, UserRole.ADMIN]))]
 SellerUser = Annotated[User, Depends(RoleChecker([UserRole.SELLER, UserRole.OWNER]))]

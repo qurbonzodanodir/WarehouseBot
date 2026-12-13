@@ -1,12 +1,21 @@
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
+from app.core.security import get_password_hash
 from app.models.enums import StoreType, UserRole
 from app.models.store import Store
 from app.models.user import User
 from app.services.store_service import StoreService
 from web.backend.dependencies import CurrentUser, SessionDep
-from web.backend.schemas.stores import EmployeeCreate, StoreCreate, StoreOut, StoreCatalogCard, StoreUpdate, EmployeeUpdate
+from web.backend.schemas.stores import (
+    EmployeeCreate,
+    EmployeeUpdate,
+    StoreCatalogCard,
+    StoreCreate,
+    StoreOut,
+    StoreUpdate,
+    VitrineUserCreate,
+)
 
 router = APIRouter(prefix="/stores", tags=["Stores"])
 
@@ -112,6 +121,90 @@ async def get_store_catalog(
         )
         for row in rows
     ]
+
+
+@router.get(
+    "/vitrine-users",
+    summary="Список витринщиков (Owner only)",
+)
+async def list_vitrine_users(
+    session: SessionDep,
+    current_user: CurrentUser,
+    include_inactive: bool = Query(False),
+) -> list[dict]:
+    if current_user.role != UserRole.OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner only")
+
+    stmt = select(User).where(User.role == UserRole.VITRINE)
+    if include_inactive:
+        stmt = stmt.where(User.is_active.is_(False))
+    else:
+        stmt = stmt.where(User.is_active.is_(True))
+    stmt = stmt.order_by(User.id.desc())
+
+    users = (await session.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": u.id,
+            "telegram_id": u.telegram_id,
+            "email": u.email,
+            "name": u.name,
+            "role": u.role.value,
+            "is_active": u.is_active,
+        }
+        for u in users
+    ]
+
+
+@router.post(
+    "/vitrine-users",
+    status_code=status.HTTP_201_CREATED,
+    summary="Создать витринщика для веб-панели (Owner only)",
+)
+async def create_vitrine_user(
+    body: VitrineUserCreate,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> dict:
+    if current_user.role != UserRole.OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner only")
+
+    email = body.email.strip().lower()
+    name = body.name.strip()
+    if not email or not name or len(body.password) < 4:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Укажите имя, email и пароль (минимум 4 символа)",
+        )
+
+    existing = await session.execute(select(User).where(User.email == email))
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Пользователь с таким email уже существует",
+        )
+
+    user = User(
+        email=email,
+        password_hash=get_password_hash(body.password),
+        name=name,
+        role=UserRole.VITRINE,
+        store_id=None,
+        is_active=True,
+        language_code="ru",
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    return {
+        "id": user.id,
+        "telegram_id": user.telegram_id,
+        "email": user.email,
+        "name": user.name,
+        "role": user.role.value,
+        "is_active": user.is_active,
+    }
 
 
 @router.get(

@@ -32,6 +32,7 @@ class StoreType(CaseInsensitiveEnum):
 class UserRole(CaseInsensitiveEnum):
     SELLER = "seller"
     WAREHOUSE = "warehouse"
+    VITRINE = "vitrine"
     ADMIN = "admin"
     OWNER = "owner"
 
@@ -58,6 +59,8 @@ class StockMovementType(CaseInsensitiveEnum):
     DISPLAY_DISPATCH = "display_dispatch"
     DISPLAY_RECEIVE = "display_receive"
     DISPLAY_RETURN = "display_return"
+    DISPLAY_TRANSFER = "display_transfer"
+    DISPLAY_REMOVE = "display_remove"
     DISPATCH_TO_WHOLESALER = "dispatch_to_wholesaler"
     RETURN_FROM_WHOLESALER = "return_from_wholesaler"
     RETURN_TO_SUPPLIER = "return_to_supplier"
@@ -77,3 +80,16 @@ class DebtLedgerReason(CaseInsensitiveEnum):
     CASH_COLLECTION = "cash_collection"
     RETURN_APPROVED = "return_approved"
     DELIVERY_ACCEPTED = "delivery_accepted"
+
+
+class VitrineRequestAction(CaseInsensitiveEnum):
+    TRANSFER = "transfer"
+    TO_WAREHOUSE = "to_warehouse"
+    REMOVE = "remove"
+
+
+class VitrineRequestStatus(CaseInsensitiveEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"

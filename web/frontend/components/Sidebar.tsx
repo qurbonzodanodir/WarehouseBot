@@ -15,6 +15,7 @@ import {
   X,
   Truck,
   NotebookTabs,
+  Layers,
 } from "lucide-react";
 import { clearAuth, getStoredUser, onAuthExpired } from "@/lib/auth";
 import { api, UserMe } from "@/lib/api";
@@ -26,6 +27,7 @@ const ownerNav = [
   { href: "/orders", icon: ShoppingCart, label: "sidebar.orders" },
   { href: "/inventory", icon: Warehouse, label: "sidebar.inventory" },
   { href: "/products", icon: Package, label: "sidebar.products" },
+  { href: "/vitrine", icon: Layers, label: "sidebar.showcase" },
   { href: "/finance", icon: DollarSign, label: "sidebar.finance" },
   { href: "/debts", icon: NotebookTabs, label: "sidebar.manual_debts" },
   { href: "/suppliers", icon: Truck, label: "sidebar.suppliers" },
@@ -40,9 +42,14 @@ const warehouseNav = [
   { href: "/settings", icon: Settings, label: "sidebar.settings" },
 ];
 
+const vitrineNav = [
+  { href: "/vitrine", icon: Package, label: "sidebar.products" },
+];
+
 function getNav(role: string) {
   if (role === "owner" || role === "admin") return ownerNav;
   if (role === "warehouse") return warehouseNav;
+  if (role === "vitrine") return vitrineNav;
   return []; // seller не имеет доступа к веб-панели
 }
 
@@ -52,6 +59,7 @@ function roleBadge(role: string, t: Translator) {
   const map: Record<string, string> = {
     owner: t("sidebar.owner"),
     warehouse: t("sidebar.warehouse"),
+    vitrine: t("sidebar.vitrine"),
     seller: t("sidebar.seller"),
     admin: t("sidebar.admin"),
   };
@@ -64,6 +72,7 @@ export default function Sidebar() {
   const router = useRouter();
   const [user, setUser] = useState<UserMe | null>(() => getStoredUser());
   const [isOpen, setIsOpen] = useState(false);
+  const [vitrinePendingCount, setVitrinePendingCount] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -73,6 +82,13 @@ export default function Sidebar() {
         if (!isMounted) return;
         localStorage.setItem("wh_user", JSON.stringify(freshUser));
         setUser(freshUser);
+        if (freshUser.role === "owner" || freshUser.role === "admin" || freshUser.role === "vitrine") {
+          api.getVitrinePendingCount()
+            .then((res) => {
+              if (isMounted) setVitrinePendingCount(res.count);
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         return;
@@ -172,7 +188,22 @@ export default function Sidebar() {
               onClick={handleNavClick}
             >
               <Icon className="icon" />
-              {t(item.label)}
+              <span style={{ flex: 1 }}>{t(item.label)}</span>
+              {item.href === "/vitrine" && vitrinePendingCount > 0 && (
+                <span
+                  style={{
+                    background: "var(--yellow)",
+                    color: "#000",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: "1px 7px",
+                    borderRadius: 999,
+                    lineHeight: "16px",
+                  }}
+                >
+                  {vitrinePendingCount}
+                </span>
+              )}
             </Link>
           );
         })}

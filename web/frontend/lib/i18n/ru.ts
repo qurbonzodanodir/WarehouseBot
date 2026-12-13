@@ -15,6 +15,7 @@ export const ru = {
     navigation: "Навигация",
     owner: "Владелец",
     warehouse: "Складщик",
+    vitrine: "Витринщик",
     seller: "Продавец",
     admin: "Админ",
     suppliers: "Партнёры",

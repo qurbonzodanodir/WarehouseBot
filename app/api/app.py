@@ -20,6 +20,7 @@ from web.backend.routers import (
     suppliers,
     notifications,
     manual_debts,
+    vitrine,
 )
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,7 @@ app.include_router(invites.router, prefix=API_PREFIX)
 app.include_router(suppliers.router, prefix=API_PREFIX)
 app.include_router(notifications.router, prefix=API_PREFIX)
 app.include_router(manual_debts.router, prefix=API_PREFIX)
+app.include_router(vitrine.router, prefix=API_PREFIX)
 
 
 @app.post(settings.webhook_path)

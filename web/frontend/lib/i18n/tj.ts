@@ -15,6 +15,7 @@ export const tj = {
     navigation: "Навигатсия",
     owner: "Роҳбар",
     warehouse: "Анборчӣ",
+    vitrine: "Масъули витрина",
     seller: "Фурӯшанда",
     admin: "Админ",
     suppliers: "Шарикон",

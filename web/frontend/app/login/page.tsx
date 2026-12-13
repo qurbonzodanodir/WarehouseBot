@@ -29,9 +29,11 @@ export default function LoginPage() {
 
       saveAuth(res.user);
 
-      // Warehouse → сразу на заказы, Admin/Owner → дашборд
+      // Warehouse → сразу на заказы, Vitrine → сразу на витрину/товары, Admin/Owner → дашборд
       if (res.user.role === "warehouse") {
         router.push("/orders");
+      } else if (res.user.role === "vitrine") {
+        router.push("/vitrine");
       } else {
         router.push("/dashboard");
       }

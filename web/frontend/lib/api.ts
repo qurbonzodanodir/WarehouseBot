@@ -412,6 +412,42 @@ export const api = {
     request<SupplierPayoutItem>(`/suppliers/${supplierId}/payouts/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   patchSupplierOutgoingReturn: (supplierId: number, id: number, data: { notes?: string | null; operation_date?: string | null }) =>
     request<SupplierOutgoingReturnItem>(`/suppliers/${supplierId}/outgoing-returns/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+
+  // Vitrine (display manager & owner approval)
+  getVitrineStores: () => request<VitrineStore[]>("/vitrine/stores"),
+  getVitrineBrands: () => request<string[]>("/vitrine/brands"),
+  getVitrineProducts: (params: { search?: string; brand?: string; store_id?: number; page?: number; page_size?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.search) q.set("search", params.search);
+    if (params.brand) q.set("brand", params.brand);
+    if (params.store_id) q.set("store_id", String(params.store_id));
+    if (params.page) q.set("page", String(params.page));
+    if (params.page_size) q.set("page_size", String(params.page_size));
+    const qs = q.toString();
+    return request<VitrineProductPagination>(`/vitrine/products${qs ? `?${qs}` : ""}`);
+  },
+  getVitrinePendingCount: () => request<{ count: number }>("/vitrine/requests/pending-count"),
+  getVitrineRequests: (status?: VitrineRequestStatus) => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return request<VitrineRequest[]>(`/vitrine/requests${qs}`);
+  },
+  createVitrineRequest: (data: VitrineRequestCreate) =>
+    request<VitrineRequest>("/vitrine/requests", { method: "POST", body: JSON.stringify(data) }),
+  cancelVitrineRequest: (id: number) =>
+    request<VitrineRequest>(`/vitrine/requests/${id}/cancel`, { method: "POST" }),
+  approveVitrineRequest: (id: number) =>
+    request<VitrineRequest>(`/vitrine/requests/${id}/approve`, { method: "POST" }),
+  rejectVitrineRequest: (id: number) =>
+    request<VitrineRequest>(`/vitrine/requests/${id}/reject`, { method: "POST" }),
+  approveAllVitrineRequests: (requestIds?: number[]) =>
+    request<{ approved_count: number }>("/vitrine/requests/approve-all", {
+      method: "POST",
+      body: JSON.stringify(requestIds ? { request_ids: requestIds } : {}),
+    }),
+  getVitrineUsers: (includeInactive = false) =>
+    request<Employee[]>(`/stores/vitrine-users?include_inactive=${includeInactive}`),
+  createVitrineUser: (data: { name: string; email: string; password: string }) =>
+    request<Employee>("/stores/vitrine-users", { method: "POST", body: JSON.stringify(data) }),
 };
 
 export interface PaginatedResponse<T> {
@@ -437,7 +473,7 @@ export interface UserMe {
   telegram_id: number | null;
   email: string | null;
   name: string;
-  role: "seller" | "warehouse" | "owner" | "admin";
+  role: "seller" | "warehouse" | "vitrine" | "owner" | "admin";
   store_id: number | null;
   store_name: string | null;
 }
@@ -719,4 +755,66 @@ export interface SupplierDetail extends Supplier {
   receipts: SupplierReceiptItem[];
   payouts: SupplierPayoutItem[];
   outgoing_returns: SupplierOutgoingReturnItem[];
+}
+
+export type VitrineRequestAction = "transfer" | "to_warehouse" | "remove";
+export type VitrineRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface VitrineStore {
+  id: number;
+  name: string;
+  address: string | null;
+}
+
+export interface VitrineStoreStock {
+  store_id: number;
+  store_name: string;
+  quantity: number;
+  pending_outgoing: number;
+}
+
+export interface VitrineProduct {
+  product_id: number;
+  sku: string;
+  brand: string;
+  total_display_qty: number;
+  stores: VitrineStoreStock[];
+}
+
+export interface VitrineProductPagination {
+  items: VitrineProduct[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface VitrineRequestCreate {
+  product_id: number;
+  from_store_id: number;
+  to_store_id?: number | null;
+  action_type: VitrineRequestAction;
+  quantity: number;
+  comment?: string | null;
+}
+
+export interface VitrineRequest {
+  id: number;
+  product_id: number;
+  product_sku: string;
+  product_brand: string;
+  from_store_id: number;
+  from_store_name: string;
+  to_store_id: number | null;
+  to_store_name: string | null;
+  action_type: VitrineRequestAction;
+  quantity: number;
+  comment: string | null;
+  status: VitrineRequestStatus;
+  created_by_user_id: number;
+  created_by_name: string;
+  reviewed_by_user_id: number | null;
+  reviewed_by_name: string | null;
+  created_at: string;
+  reviewed_at: string | null;
 }

@@ -41,6 +41,11 @@ export default function ManagementPage() {
   const [editingBrandId, setEditingBrandId] = useState<number | null>(null);
   const [showAllStores, setShowAllStores] = useState(false);
 
+  const [vitrineUsers, setVitrineUsers] = useState<Employee[]>([]);
+  const [vitrineFormOpen, setVitrineFormOpen] = useState(false);
+  const [vitrineForm, setVitrineForm] = useState({ name: "", email: "", password: "" });
+  const [creatingVitrine, setCreatingVitrine] = useState(false);
+
   const [user, setUser] = useState<UserMe | null>(null);
   const [mounted, setMounted] = useState(false);
   const isOwner = user?.role === "owner";
@@ -97,6 +102,41 @@ export default function ManagementPage() {
     }
   }, [showToast, t]);
 
+  const fetchVitrineUsers = useCallback(async () => {
+    try {
+      const data = await api.getVitrineUsers(false);
+      setVitrineUsers(data);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  async function handleCreateVitrineUser(e: React.FormEvent) {
+    e.preventDefault();
+    setCreatingVitrine(true);
+    try {
+      await api.createVitrineUser(vitrineForm);
+      showToast("Витринщик добавлен", "success");
+      setVitrineForm({ name: "", email: "", password: "" });
+      setVitrineFormOpen(false);
+      void fetchVitrineUsers();
+    } catch (error) {
+      showToast(getErrorMessage(error, t("common.error")), "error");
+    } finally {
+      setCreatingVitrine(false);
+    }
+  }
+
+  async function handleDeactivateVitrineUser(id: number) {
+    try {
+      await api.deleteEmployee(id);
+      showToast("Доступ витринщика отключён", "success");
+      void fetchVitrineUsers();
+    } catch (error) {
+      showToast(getErrorMessage(error, t("common.error")), "error");
+    }
+  }
+
   useEffect(() => {
     setMounted(true);
     const storedUser = getStoredUser();
@@ -112,7 +152,8 @@ export default function ManagementPage() {
     }
     void fetchStores();
     void fetchBrands();
-  }, [router, fetchBrands, fetchStores]);
+    void fetchVitrineUsers();
+  }, [router, fetchBrands, fetchStores, fetchVitrineUsers]);
 
   useEffect(() => {
     if (selectedStoreId) {
@@ -709,6 +750,114 @@ export default function ManagementPage() {
               </>
             )}
           </div>
+        </div>
+
+        {/* Vitrine Managers Section */}
+        <div className="card" style={{ marginTop: 24, padding: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+            <div>
+              <h2 style={{ fontSize: "1.1rem", margin: 0 }}>Витринщики (доступ на сайт)</h2>
+              <p style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 4 }}>
+                Видят только количество товаров на витринах всех магазинов и отправляют заявки на проверку
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setVitrineFormOpen((prev) => !prev)}
+            >
+              <UserPlus size={16} />
+              Добавить витринщика
+            </button>
+          </div>
+
+          {vitrineFormOpen && (
+            <form
+              onSubmit={handleCreateVitrineUser}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 10,
+                padding: 14,
+                borderRadius: 10,
+                background: "var(--bg)",
+                border: "1px solid var(--border)",
+                marginBottom: 16,
+              }}
+            >
+              <input
+                className="input"
+                type="text"
+                placeholder="Имя (например, Алишер)"
+                value={vitrineForm.name}
+                onChange={(e) => setVitrineForm((f) => ({ ...f, name: e.target.value }))}
+                required
+              />
+              <input
+                className="input"
+                type="email"
+                placeholder="Email (логин для входа)"
+                value={vitrineForm.email}
+                onChange={(e) => setVitrineForm((f) => ({ ...f, email: e.target.value }))}
+                required
+              />
+              <input
+                className="input"
+                type="password"
+                placeholder="Пароль (от 4 символов)"
+                value={vitrineForm.password}
+                onChange={(e) => setVitrineForm((f) => ({ ...f, password: e.target.value }))}
+                required
+                minLength={4}
+              />
+              <button type="submit" className="btn btn-primary" disabled={creatingVitrine}>
+                {creatingVitrine ? "Создаём..." : "Создать аккаунт"}
+              </button>
+            </form>
+          )}
+
+          {vitrineUsers.length === 0 ? (
+            <div style={{ color: "var(--text-muted)", fontSize: 13 }}>
+              Пока нет ни одного витринщика
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {vitrineUsers.map((vu) => (
+                <div
+                  key={vu.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "10px 14px",
+                    borderRadius: 10,
+                    border: "1px solid var(--border)",
+                    background: "var(--bg)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{vu.name}</div>
+                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{vu.email}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeactivateVitrineUser(vu.id)}
+                    style={{
+                      padding: 8,
+                      borderRadius: 8,
+                      background: "var(--red-muted)",
+                      border: "none",
+                      color: "var(--red)",
+                      cursor: "pointer",
+                    }}
+                    title="Отключить доступ"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </main>
     </div>

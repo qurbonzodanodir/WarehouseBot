@@ -26,6 +26,7 @@ from app.models.supplier_outgoing_return_item import SupplierOutgoingReturnLineI
 from app.models.system_setting import SystemSetting
 from app.models.push_subscription import PushSubscription
 from app.models.manual_debt_transaction import ManualDebtTransaction
+from app.models.vitrine_request import VitrineRequest
 
 __all__ = [
     "User",
@@ -51,4 +52,5 @@ __all__ = [
     "SystemSetting",
     "PushSubscription",
     "ManualDebtTransaction",
+    "VitrineRequest",
 ]

@@ -101,3 +101,9 @@ class PaginatedInventoryResponse(BaseModel):
     total_pages: int
     total_value: Decimal = Decimal(0)
     display_value: Decimal = Decimal(0)
+
+
+class VitrineUserCreate(BaseModel):
+    name: str
+    email: str
+    password: str
