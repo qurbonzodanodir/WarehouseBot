@@ -8,7 +8,6 @@ import {
   UserMe,
   VitrineProduct,
   VitrineRequest,
-  VitrineRequestAction,
   VitrineRequestStatus,
   VitrineStore,
   VitrineStoreStock,
@@ -19,6 +18,7 @@ import {
   ArrowRightLeft,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -28,12 +28,12 @@ import {
   Plus,
   Search,
   Store as StoreIcon,
-  Trash2,
   Warehouse,
   X,
 } from "lucide-react";
 
 type TabType = "products" | "requests";
+type SimpleVitrineAction = "transfer" | "to_warehouse";
 
 function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -72,6 +72,7 @@ export default function VitrinePage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
 
   // Filters
   const [stores, setStores] = useState<VitrineStore[]>([]);
@@ -85,16 +86,14 @@ export default function VitrinePage() {
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [approvingAll, setApprovingAll] = useState(false);
 
-  // Action modal state (mobile friendly)
+  // Action modal state (mobile friendly, lock background scroll)
   const [modalProduct, setModalProduct] = useState<VitrineProduct | null>(null);
   const [modalStoreStock, setModalStoreStock] = useState<VitrineStoreStock | null>(null);
-  const [actionType, setActionType] = useState<VitrineRequestAction>("transfer");
+  const [actionType, setActionType] = useState<SimpleVitrineAction>("transfer");
   const [toStoreId, setToStoreId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState<number>(1);
   const [comment, setComment] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
-
-  const isOwner = user?.role === "owner";
 
   useEffect(() => {
     setMounted(true);
@@ -108,6 +107,17 @@ export default function VitrinePage() {
       router.push("/dashboard");
     }
   }, [router]);
+
+  // Lock background scroll when modal is open
+  useEffect(() => {
+    if (modalProduct && modalStoreStock) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [modalProduct, modalStoreStock]);
 
   // Debounce search for smooth mobile typing
   useEffect(() => {
@@ -148,7 +158,7 @@ export default function VitrinePage() {
         brand: selectedBrand || undefined,
         store_id: selectedStoreId ?? undefined,
         page,
-        page_size: 25,
+        page_size: 30,
       });
       setProducts(res.items);
       setTotal(res.total);
@@ -194,10 +204,17 @@ export default function VitrinePage() {
     }
   }, [mounted, activeTab, loadRequests]);
 
+  function toggleProduct(productId: number) {
+    setExpandedIds((prev) => ({
+      ...prev,
+      [productId]: !prev[productId],
+    }));
+  }
+
   function openActionModal(product: VitrineProduct, storeStock: VitrineStoreStock) {
     const available = Math.max(0, storeStock.quantity - storeStock.pending_outgoing);
     if (available <= 0) {
-      showToast("Весь остаток уже в ожидающих заявках", "error");
+      showToast("Весь остаток уже в заявках на проверку", "error");
       return;
     }
     const otherStores = stores.filter((s) => s.id !== storeStock.store_id);
@@ -233,7 +250,7 @@ export default function VitrinePage() {
         quantity,
         comment: comment.trim() || null,
       });
-      showToast("Заявка отправлена на проверку шефу", "success");
+      showToast("Добавлено в список для проверки шефу", "success");
       closeModal();
       loadProducts();
       loadPendingCount();
@@ -244,30 +261,15 @@ export default function VitrinePage() {
     }
   }
 
-  async function handleCancelRequest(id: number) {
-    setProcessingId(id);
-    try {
-      await api.cancelVitrineRequest(id);
-      showToast("Заявка отменена", "success");
-      loadRequests();
-      loadPendingCount();
-      loadProducts();
-    } catch (error) {
-      showToast(getErrorMessage(error, "Не удалось отменить заявку"), "error");
-    } finally {
-      setProcessingId(null);
-    }
-  }
-
   async function handleApproveRequest(id: number) {
     setProcessingId(id);
     try {
       await api.approveVitrineRequest(id);
-      showToast("Заявка одобрена, остатки обновлены", "success");
+      showToast("Одобрено! Главный склад и витрина обновлены", "success");
       loadRequests();
       loadPendingCount();
     } catch (error) {
-      showToast(getErrorMessage(error, "Ошибка одобрения заявки"), "error");
+      showToast(getErrorMessage(error, "Ошибка одобрения"), "error");
     } finally {
       setProcessingId(null);
     }
@@ -277,7 +279,7 @@ export default function VitrinePage() {
     setProcessingId(id);
     try {
       await api.rejectVitrineRequest(id);
-      showToast("Заявка отклонена", "success");
+      showToast("Отклонено", "success");
       loadRequests();
       loadPendingCount();
     } catch (error) {
@@ -291,7 +293,7 @@ export default function VitrinePage() {
     setApprovingAll(true);
     try {
       const res = await api.approveAllVitrineRequests();
-      showToast(`Одобрено заявок: ${res.approved_count}`, "success");
+      showToast(`Одобрено: ${res.approved_count}. Остатки обновлены`, "success");
       loadRequests();
       loadPendingCount();
     } catch (error) {
@@ -315,27 +317,14 @@ export default function VitrinePage() {
       <Sidebar />
       <main className="main-content" style={{ paddingBottom: 80 }}>
         {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            marginBottom: 16,
-          }}
-        >
-          <div>
-            <h1 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "1.35rem" }}>
-              <Layers size={22} style={{ color: "var(--accent)" }} />
-              {user.role === "vitrine" ? "Товары (Витрина)" : "Витрина и проверка"}
-            </h1>
-            <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
-              {isOwner
-                ? "Остатки на витринах и подтверждение заявок"
-                : "Изменения применяются после одобрения руководителя"}
-            </p>
-          </div>
+        <div style={{ marginBottom: 14 }}>
+          <h1 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "1.3rem" }}>
+            <Layers size={22} style={{ color: "var(--accent)" }} />
+            Товары на витрине
+          </h1>
+          <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
+            Нажмите на товар, чтобы увидеть магазины и оформить перенос
+          </p>
         </div>
 
         {/* Mobile-friendly Tabs */}
@@ -344,7 +333,7 @@ export default function VitrinePage() {
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
             gap: 8,
-            marginBottom: 16,
+            marginBottom: 14,
             background: "var(--bg-card)",
             padding: 6,
             borderRadius: 12,
@@ -394,7 +383,7 @@ export default function VitrinePage() {
             }}
           >
             <Clock size={18} />
-            <span>{isOwner ? "На проверке" : "Заявки"}</span>
+            <span>На проверку</span>
             {pendingCount > 0 && (
               <span
                 style={{
@@ -413,12 +402,12 @@ export default function VitrinePage() {
           </button>
         </div>
 
-        {/* TAB 1: PRODUCTS ON VITRINE */}
+        {/* TAB 1: PRODUCTS ACCORDION LIST */}
         {activeTab === "products" && (
           <div>
             {/* Search + Filters */}
-            <div className="card" style={{ padding: 14, marginBottom: 14 }}>
-              <div style={{ position: "relative", marginBottom: 12 }}>
+            <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+              <div style={{ position: "relative", marginBottom: 10 }}>
                 <Search
                   size={18}
                   style={{
@@ -432,13 +421,13 @@ export default function VitrinePage() {
                 <input
                   className="input"
                   type="text"
-                  placeholder="Поиск по артикулу (SKU) или фирме..."
+                  placeholder="Поиск по артикулу или фирме..."
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   style={{
                     paddingLeft: 38,
                     paddingRight: searchInput ? 38 : 12,
-                    height: 46,
+                    height: 44,
                     fontSize: 15,
                     width: "100%",
                   }}
@@ -465,11 +454,11 @@ export default function VitrinePage() {
                 )}
               </div>
 
-              {/* Store filter chips (horizontal scroll on mobile) */}
+              {/* Store filter chips */}
               <div
                 style={{
                   display: "flex",
-                  gap: 8,
+                  gap: 6,
                   overflowX: "auto",
                   paddingBottom: 6,
                   marginBottom: 8,
@@ -484,7 +473,7 @@ export default function VitrinePage() {
                   }}
                   style={{
                     flexShrink: 0,
-                    padding: "8px 14px",
+                    padding: "7px 12px",
                     borderRadius: 999,
                     border: "1px solid var(--border)",
                     fontSize: 13,
@@ -506,7 +495,7 @@ export default function VitrinePage() {
                     }}
                     style={{
                       flexShrink: 0,
-                      padding: "8px 14px",
+                      padding: "7px 12px",
                       borderRadius: 999,
                       border: "1px solid var(--border)",
                       fontSize: 13,
@@ -530,7 +519,7 @@ export default function VitrinePage() {
                     setSelectedBrand(e.target.value);
                     setPage(1);
                   }}
-                  style={{ height: 42, fontSize: 14, flex: 1 }}
+                  style={{ height: 40, fontSize: 14, flex: 1 }}
                 >
                   <option value="">Все фирмы ({brands.length})</option>
                   {brands.map((b) => (
@@ -540,12 +529,12 @@ export default function VitrinePage() {
                   ))}
                 </select>
                 <div style={{ fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
-                  Найдено: <strong>{total}</strong>
+                  Всего: <strong>{total}</strong>
                 </div>
               </div>
             </div>
 
-            {/* Product Cards List */}
+            {/* Compact Product List (Accordion like main site) */}
             {loadingProducts ? (
               <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--text-secondary)" }}>
                 Загрузка товаров...
@@ -555,114 +544,151 @@ export default function VitrinePage() {
                 На витринах ничего не найдено
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {products.map((prod) => (
-                  <div
-                    key={prod.product_id}
-                    className="card"
-                    style={{ padding: 14 }}
-                  >
-                    {/* Card Header */}
+              <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+                {products.map((prod, idx) => {
+                  const isOpen = !!expandedIds[prod.product_id];
+                  const isLast = idx === products.length - 1;
+                  return (
                     <div
+                      key={prod.product_id}
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        marginBottom: 10,
-                        paddingBottom: 10,
-                        borderBottom: "1px solid var(--border)",
+                        borderBottom: isLast ? "none" : "1px solid var(--border)",
                       }}
                     >
-                      <div>
-                        <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>
-                          {prod.sku}
-                        </div>
-                        <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 1 }}>
-                          {prod.brand || "Без фирмы"}
-                        </div>
-                      </div>
-                      <div
+                      {/* Clickable Product Row */}
+                      <button
+                        type="button"
+                        onClick={() => toggleProduct(prod.product_id)}
                         style={{
-                          background: "var(--accent-muted)",
-                          color: "var(--accent)",
-                          fontWeight: 700,
-                          fontSize: 13,
-                          padding: "6px 12px",
-                          borderRadius: 999,
-                          whiteSpace: "nowrap",
+                          width: "100%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "13px 14px",
+                          background: isOpen ? "var(--bg-hover)" : "transparent",
+                          border: "none",
+                          color: "var(--text-primary)",
+                          cursor: "pointer",
+                          textAlign: "left",
                         }}
                       >
-                        Витрина: {prod.total_display_qty} шт
-                      </div>
-                    </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                          {isOpen ? (
+                            <ChevronDown size={18} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                          ) : (
+                            <ChevronRight size={18} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 15, fontWeight: 700, lineHeight: "20px" }}>
+                              {prod.sku}
+                            </div>
+                            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                              {prod.brand || "Без фирмы"} · {prod.stores.length} маг.
+                            </div>
+                          </div>
+                        </div>
 
-                    {/* Stores breakdown */}
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {prod.stores.map((st) => (
-                        <button
-                          key={st.store_id}
-                          type="button"
-                          onClick={() => openActionModal(prod, st)}
+                        <div
                           style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 10,
-                            width: "100%",
-                            padding: "11px 12px",
-                            borderRadius: 10,
-                            background: "var(--bg)",
-                            border: "1px solid var(--border)",
-                            color: "var(--text-primary)",
-                            cursor: "pointer",
-                            textAlign: "left",
+                            background: "var(--accent-muted)",
+                            color: "var(--accent)",
+                            fontWeight: 700,
+                            fontSize: 13,
+                            padding: "5px 10px",
+                            borderRadius: 999,
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                            <StoreIcon size={16} style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
-                            <span style={{ fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {st.store_name}
-                            </span>
-                            {st.pending_outgoing > 0 && (
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  background: "rgba(245, 158, 11, 0.16)",
-                                  color: "var(--yellow)",
-                                  padding: "2px 6px",
-                                  borderRadius: 6,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                заявка: {st.pending_outgoing}
-                              </span>
-                            )}
-                          </div>
+                          {prod.total_display_qty} шт
+                        </div>
+                      </button>
 
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                            <span style={{ fontWeight: 700, fontSize: 15 }}>
-                              {st.quantity} шт
-                            </span>
-                            <span
+                      {/* Expanded Stores List */}
+                      {isOpen && (
+                        <div
+                          style={{
+                            padding: "8px 14px 12px 14px",
+                            background: "var(--bg)",
+                            borderTop: "1px solid var(--border)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 8,
+                          }}
+                        >
+                          {prod.stores.map((st) => (
+                            <button
+                              key={st.store_id}
+                              type="button"
+                              onClick={() => openActionModal(prod, st)}
                               style={{
-                                fontSize: 12,
-                                fontWeight: 600,
-                                color: "var(--accent)",
-                                background: "var(--accent-muted)",
-                                padding: "5px 10px",
-                                borderRadius: 8,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 10,
+                                width: "100%",
+                                padding: "10px 12px",
+                                borderRadius: 10,
+                                background: "var(--bg-card)",
+                                border: "1px solid var(--border)",
+                                color: "var(--text-primary)",
+                                cursor: "pointer",
+                                textAlign: "left",
                               }}
                             >
-                              Действие
-                            </span>
-                          </div>
-                        </button>
-                      ))}
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                                <StoreIcon size={15} style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
+                                <span
+                                  style={{
+                                    fontWeight: 600,
+                                    fontSize: 14,
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {st.store_name}
+                                </span>
+                                {st.pending_outgoing > 0 && (
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      background: "rgba(245, 158, 11, 0.16)",
+                                      color: "var(--yellow)",
+                                      padding: "2px 6px",
+                                      borderRadius: 6,
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    ждёт: {st.pending_outgoing}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                                <span style={{ fontWeight: 700, fontSize: 14 }}>{st.quantity} шт</span>
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: "var(--accent)",
+                                    background: "var(--accent-muted)",
+                                    padding: "5px 10px",
+                                    borderRadius: 8,
+                                  }}
+                                >
+                                  Перенести
+                                </span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -673,7 +699,7 @@ export default function VitrinePage() {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  marginTop: 16,
+                  marginTop: 14,
                   gap: 10,
                 }}
               >
@@ -705,26 +731,11 @@ export default function VitrinePage() {
           </div>
         )}
 
-        {/* TAB 2: REQUESTS (PENDING / HISTORY) */}
+        {/* TAB 2: REQUESTS FOR BOSS REVIEW IN PERSON */}
         {activeTab === "requests" && (
           <div>
-            {/* Status filter chips + Approve All for Owner */}
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                marginBottom: 14,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  gap: 8,
-                  overflowX: "auto",
-                  paddingBottom: 4,
-                }}
-              >
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+              <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
                 {(
                   [
                     { key: "pending", label: "Ожидают" },
@@ -754,7 +765,7 @@ export default function VitrinePage() {
                 ))}
               </div>
 
-              {isOwner && pendingCount > 0 && statusFilter === "pending" && (
+              {pendingCount > 0 && statusFilter === "pending" && (
                 <button
                   type="button"
                   onClick={handleApproveAll}
@@ -783,40 +794,25 @@ export default function VitrinePage() {
 
             {loadingRequests ? (
               <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--text-secondary)" }}>
-                Загрузка заявок...
+                Загрузка...
               </div>
             ) : requests.length === 0 ? (
               <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--text-secondary)" }}>
-                Заявок пока нет
+                Список пуст
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {requests.map((req) => {
-                  const actionMeta =
-                    req.action_type === "transfer"
-                      ? {
-                          label: `${req.from_store_name} → ${req.to_store_name || "?"}`,
-                          color: "var(--blue)",
-                          bg: "rgba(59, 130, 246, 0.14)",
-                          badge: "Перенос на витрину",
-                        }
-                      : req.action_type === "to_warehouse"
-                        ? {
-                            label: `${req.from_store_name} → Склад`,
-                            color: "var(--yellow)",
-                            bg: "rgba(245, 158, 11, 0.15)",
-                            badge: "Возврат на склад",
-                          }
-                        : {
-                            label: `Удалить с витрины (${req.from_store_name})`,
-                            color: "var(--red)",
-                            bg: "rgba(239, 68, 68, 0.14)",
-                            badge: "Удаление",
-                          };
+                  const isTransfer = req.action_type === "transfer";
+                  const actionLabel = isTransfer
+                    ? `${req.from_store_name} → ${req.to_store_name || "?"}`
+                    : `${req.from_store_name} → Главный склад`;
+                  const actionColor = isTransfer ? "var(--blue)" : "var(--yellow)";
+                  const actionBg = isTransfer ? "rgba(59, 130, 246, 0.14)" : "rgba(245, 158, 11, 0.15)";
 
                   const statusLabel =
                     req.status === "pending"
-                      ? "Ожидает шефа"
+                      ? "Ждёт одобрения"
                       : req.status === "approved"
                         ? "Одобрено"
                         : req.status === "rejected"
@@ -849,13 +845,13 @@ export default function VitrinePage() {
                             </span>
                           </div>
                           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                            {req.created_by_name} · {formatDateTime(req.created_at)}
+                            {formatDateTime(req.created_at)}
                           </div>
                         </div>
 
                         <div
                           style={{
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: 800,
                             padding: "4px 10px",
                             borderRadius: 8,
@@ -877,12 +873,12 @@ export default function VitrinePage() {
                           gap: 8,
                           padding: "8px 10px",
                           borderRadius: 8,
-                          background: actionMeta.bg,
+                          background: actionBg,
                           marginBottom: req.comment || req.status === "pending" ? 10 : 0,
                         }}
                       >
-                        <span style={{ fontSize: 13, fontWeight: 700, color: actionMeta.color }}>
-                          {actionMeta.label}
+                        <span style={{ fontSize: 13, fontWeight: 700, color: actionColor }}>
+                          {actionLabel}
                         </span>
                         <span style={{ fontSize: 12, fontWeight: 700, color: statusColor }}>
                           {statusLabel}
@@ -904,67 +900,52 @@ export default function VitrinePage() {
 
                       {req.status === "pending" && (
                         <div style={{ display: "flex", gap: 8 }}>
-                          {isOwner ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={processingId === req.id}
-                                onClick={() => handleApproveRequest(req.id)}
-                                style={{
-                                  flex: 1,
-                                  height: 44,
-                                  borderRadius: 8,
-                                  border: "none",
-                                  background: "var(--green)",
-                                  color: "#fff",
-                                  fontWeight: 700,
-                                  fontSize: 14,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  gap: 6,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <Check size={18} />
-                                Одобрить
-                              </button>
-                              <button
-                                type="button"
-                                disabled={processingId === req.id}
-                                onClick={() => handleRejectRequest(req.id)}
-                                style={{
-                                  flex: 1,
-                                  height: 44,
-                                  borderRadius: 8,
-                                  border: "1px solid var(--red)",
-                                  background: "var(--red-muted)",
-                                  color: "var(--red)",
-                                  fontWeight: 700,
-                                  fontSize: 14,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  gap: 6,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <X size={18} />
-                                Отклонить
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={processingId === req.id}
-                              onClick={() => handleCancelRequest(req.id)}
-                              className="btn btn-ghost"
-                              style={{ width: "100%", height: 42, justifyContent: "center" }}
-                            >
-                              <X size={16} />
-                              Отменить заявку
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={processingId === req.id}
+                            onClick={() => handleApproveRequest(req.id)}
+                            style={{
+                              flex: 1,
+                              height: 44,
+                              borderRadius: 8,
+                              border: "none",
+                              background: "var(--green)",
+                              color: "#fff",
+                              fontWeight: 700,
+                              fontSize: 14,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 6,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Check size={18} />
+                            Одобрить
+                          </button>
+                          <button
+                            type="button"
+                            disabled={processingId === req.id}
+                            onClick={() => handleRejectRequest(req.id)}
+                            style={{
+                              flex: 1,
+                              height: 44,
+                              borderRadius: 8,
+                              border: "1px solid var(--red)",
+                              background: "var(--red-muted)",
+                              color: "var(--red)",
+                              fontWeight: 700,
+                              fontSize: 14,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 6,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <X size={18} />
+                            Отклонить
+                          </button>
                         </div>
                       )}
                     </div>
@@ -976,13 +957,30 @@ export default function VitrinePage() {
         )}
       </main>
 
-      {/* Mobile-friendly Action Modal */}
+      {/* Mobile-friendly Action Modal with locked background scroll */}
       {modalProduct && modalStoreStock && (
-        <div className="modal-overlay" onClick={closeModal} style={{ padding: 12 }}>
+        <div
+          className="modal-overlay"
+          onClick={closeModal}
+          style={{
+            padding: 12,
+            overscrollBehavior: "contain",
+            touchAction: "none",
+          }}
+        >
           <div
             className="modal-card"
             onClick={(e) => e.stopPropagation()}
-            style={{ width: "100%", maxWidth: 460, padding: 18, borderRadius: 16 }}
+            style={{
+              width: "100%",
+              maxWidth: 440,
+              maxHeight: "90dvh",
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              touchAction: "pan-y",
+              padding: 16,
+              borderRadius: 16,
+            }}
           >
             <div
               style={{
@@ -1014,83 +1012,69 @@ export default function VitrinePage() {
             </div>
 
             <form onSubmit={handleSubmitRequest} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Action selector */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>
-                  Что сделать?
+              {/* Action selector: only 2 simple buttons */}
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 8, textTransform: "uppercase" }}>
+                  Куда перенести?
                 </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button
+                    type="button"
+                    disabled={targetStores.length === 0}
+                    onClick={() => setActionType("transfer")}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "12px 10px",
+                      borderRadius: 10,
+                      border: actionType === "transfer" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                      background: actionType === "transfer" ? "var(--accent-muted)" : "var(--bg)",
+                      color: "var(--text-primary)",
+                      fontWeight: 600,
+                      fontSize: 13,
+                      textAlign: "center",
+                      cursor: targetStores.length === 0 ? "not-allowed" : "pointer",
+                      opacity: targetStores.length === 0 ? 0.5 : 1,
+                    }}
+                  >
+                    <ArrowRightLeft size={20} style={{ color: "var(--blue)" }} />
+                    В другой магазин
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={targetStores.length === 0}
-                  onClick={() => setActionType("transfer")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "12px 14px",
-                    borderRadius: 10,
-                    border: actionType === "transfer" ? "2px solid var(--accent)" : "1px solid var(--border)",
-                    background: actionType === "transfer" ? "var(--accent-muted)" : "var(--bg)",
-                    color: "var(--text-primary)",
-                    fontWeight: 600,
-                    fontSize: 14,
-                    cursor: targetStores.length === 0 ? "not-allowed" : "pointer",
-                    opacity: targetStores.length === 0 ? 0.5 : 1,
-                  }}
-                >
-                  <ArrowRightLeft size={18} style={{ color: "var(--blue)" }} />
-                  Перенести на витрину другого магазина
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActionType("to_warehouse")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "12px 14px",
-                    borderRadius: 10,
-                    border: actionType === "to_warehouse" ? "2px solid var(--accent)" : "1px solid var(--border)",
-                    background: actionType === "to_warehouse" ? "var(--accent-muted)" : "var(--bg)",
-                    color: "var(--text-primary)",
-                    fontWeight: 600,
-                    fontSize: 14,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Warehouse size={18} style={{ color: "var(--yellow)" }} />
-                  Перенести на главный склад
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActionType("remove")}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: "12px 14px",
-                    borderRadius: 10,
-                    border: actionType === "remove" ? "2px solid var(--red)" : "1px solid var(--border)",
-                    background: actionType === "remove" ? "var(--red-muted)" : "var(--bg)",
-                    color: "var(--text-primary)",
-                    fontWeight: 600,
-                    fontSize: 14,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Trash2 size={18} style={{ color: "var(--red)" }} />
-                  Удалить с витрины
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setActionType("to_warehouse")}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                      padding: "12px 10px",
+                      borderRadius: 10,
+                      border: actionType === "to_warehouse" ? "2px solid var(--accent)" : "1px solid var(--border)",
+                      background: actionType === "to_warehouse" ? "var(--accent-muted)" : "var(--bg)",
+                      color: "var(--text-primary)",
+                      fontWeight: 600,
+                      fontSize: 13,
+                      textAlign: "center",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Warehouse size={20} style={{ color: "var(--yellow)" }} />
+                    На главный склад
+                  </button>
+                </div>
               </div>
 
               {/* Target store if transfer */}
               {actionType === "transfer" && targetStores.length > 0 && (
                 <div>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 6, textTransform: "uppercase" }}>
-                    В какой магазин перенести?
+                    Выберите магазин
                   </label>
                   <select
                     className="input"
@@ -1125,7 +1109,7 @@ export default function VitrinePage() {
                       cursor: "pointer",
                     }}
                   >
-                    Максимум ({availableInModal})
+                    Все ({availableInModal})
                   </button>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -1134,7 +1118,7 @@ export default function VitrinePage() {
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     style={{
                       width: 50,
-                      height: 48,
+                      height: 46,
                       borderRadius: 10,
                       border: "1px solid var(--border)",
                       background: "var(--bg)",
@@ -1163,7 +1147,7 @@ export default function VitrinePage() {
                     }}
                     style={{
                       flex: 1,
-                      height: 48,
+                      height: 46,
                       textAlign: "center",
                       fontSize: 18,
                       fontWeight: 700,
@@ -1174,7 +1158,7 @@ export default function VitrinePage() {
                     onClick={() => setQuantity((q) => Math.min(availableInModal, q + 1))}
                     style={{
                       width: 50,
-                      height: 48,
+                      height: 46,
                       borderRadius: 10,
                       border: "1px solid var(--border)",
                       background: "var(--bg)",
@@ -1192,16 +1176,13 @@ export default function VitrinePage() {
 
               {/* Optional comment */}
               <div>
-                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 6, textTransform: "uppercase" }}>
-                  Комментарий (необязательно)
-                </label>
                 <input
                   className="input"
                   type="text"
-                  placeholder="Например: перенесли на 2 ряд"
+                  placeholder="Комментарий (необязательно)"
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  style={{ width: "100%", height: 44, fontSize: 14 }}
+                  style={{ width: "100%", height: 42, fontSize: 14 }}
                 />
               </div>
 
@@ -1211,14 +1192,13 @@ export default function VitrinePage() {
                 className="btn btn-primary"
                 style={{
                   width: "100%",
-                  height: 50,
+                  height: 48,
                   justifyContent: "center",
                   fontSize: 15,
                   fontWeight: 700,
-                  marginTop: 4,
                 }}
               >
-                {submitting ? "Отправляем..." : "Отправить заявку шефу"}
+                {submitting ? "Сохраняем..." : "Добавить в список на проверку"}
               </button>
             </form>
           </div>

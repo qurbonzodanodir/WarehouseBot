@@ -32,14 +32,6 @@ def _ensure_vitrine_access(user) -> None:
         )
 
 
-def _ensure_owner(user) -> None:
-    if user.role != UserRole.OWNER:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Подтверждать или отклонять заявки может только руководитель",
-        )
-
-
 def _to_request_out(req: VitrineRequest) -> VitrineRequestOut:
     return VitrineRequestOut(
         id=req.id,
@@ -378,14 +370,14 @@ async def cancel_vitrine_request(
 @router.post(
     "/requests/{request_id}/approve",
     response_model=VitrineRequestOut,
-    summary="Одобрить заявку и применить к главной базе (Owner only)",
+    summary="Одобрить заявку и применить к главной базе",
 )
 async def approve_vitrine_request(
     request_id: int,
     session: SessionDep,
     current_user: CurrentUser,
 ) -> VitrineRequestOut:
-    _ensure_owner(current_user)
+    _ensure_vitrine_access(current_user)
     svc = VitrineService(session)
     try:
         await svc.approve_request(request_id, current_user)
@@ -412,14 +404,14 @@ async def approve_vitrine_request(
 @router.post(
     "/requests/{request_id}/reject",
     response_model=VitrineRequestOut,
-    summary="Отклонить заявку витрины (Owner only)",
+    summary="Отклонить заявку витрины",
 )
 async def reject_vitrine_request(
     request_id: int,
     session: SessionDep,
     current_user: CurrentUser,
 ) -> VitrineRequestOut:
-    _ensure_owner(current_user)
+    _ensure_vitrine_access(current_user)
     svc = VitrineService(session)
     try:
         await svc.reject_request(request_id, current_user)
@@ -445,14 +437,14 @@ async def reject_vitrine_request(
 
 @router.post(
     "/requests/approve-all",
-    summary="Одобрить все ожидающие заявки (Owner only)",
+    summary="Одобрить все ожидающие заявки",
 )
 async def approve_all_vitrine_requests(
     session: SessionDep,
     current_user: CurrentUser,
     body: VitrineApproveAllIn | None = None,
 ) -> dict[str, int]:
-    _ensure_owner(current_user)
+    _ensure_vitrine_access(current_user)
     stmt = select(VitrineRequest.id).where(
         VitrineRequest.status == VitrineRequestStatus.PENDING
     )
