@@ -313,9 +313,9 @@ export default function VitrinePage() {
     : [];
 
   return (
-    <div className="app-layout">
+    <div style={{ display: "flex" }}>
       <Sidebar />
-      <main className="main-content" style={{ paddingBottom: 80 }}>
+      <main className="main-layout" style={{ paddingBottom: 80 }}>
         {/* Header */}
         <div style={{ marginBottom: 14 }}>
           <h1 style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "1.3rem" }}>
@@ -428,7 +428,7 @@ export default function VitrinePage() {
                     paddingLeft: 38,
                     paddingRight: searchInput ? 38 : 12,
                     height: 44,
-                    fontSize: 15,
+                    fontSize: 16,
                     width: "100%",
                   }}
                 />
@@ -460,9 +460,10 @@ export default function VitrinePage() {
                   display: "flex",
                   gap: 6,
                   overflowX: "auto",
-                  paddingBottom: 6,
-                  marginBottom: 8,
+                  paddingBottom: 2,
+                  marginBottom: 10,
                   WebkitOverflowScrolling: "touch",
+                  scrollbarWidth: "none",
                 }}
               >
                 <button
@@ -519,7 +520,7 @@ export default function VitrinePage() {
                     setSelectedBrand(e.target.value);
                     setPage(1);
                   }}
-                  style={{ height: 40, fontSize: 14, flex: 1 }}
+                  style={{ height: 42, fontSize: 16, flex: 1, minWidth: 0 }}
                 >
                   <option value="">Все фирмы ({brands.length})</option>
                   {brands.map((b) => (
@@ -544,7 +545,14 @@ export default function VitrinePage() {
                 На витринах ничего не найдено
               </div>
             ) : (
-              <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+              <div
+                style={{
+                  background: "var(--bg-card)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 12,
+                  overflow: "hidden",
+                }}
+              >
                 {products.map((prod, idx) => {
                   const isOpen = !!expandedIds[prod.product_id];
                   const isLast = idx === products.length - 1;
@@ -1080,7 +1088,7 @@ export default function VitrinePage() {
                     className="input"
                     value={toStoreId ?? ""}
                     onChange={(e) => setToStoreId(Number(e.target.value))}
-                    style={{ width: "100%", height: 46, fontSize: 15 }}
+                    style={{ width: "100%", height: 46, fontSize: 16 }}
                   >
                     {targetStores.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -1182,7 +1190,7 @@ export default function VitrinePage() {
                   placeholder="Комментарий (необязательно)"
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
-                  style={{ width: "100%", height: 42, fontSize: 14 }}
+                  style={{ width: "100%", height: 44, fontSize: 16 }}
                 />
               </div>
 
