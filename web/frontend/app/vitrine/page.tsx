@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import {
@@ -13,9 +13,11 @@ import {
   VitrineStoreStock,
 } from "@/lib/api";
 import { getStoredUser, isAuthenticated } from "@/lib/auth";
+import { compressImage } from "@/lib/imageUpload";
 import { useToast } from "@/lib/ToastContext";
 import {
   ArrowRightLeft,
+  Camera,
   Check,
   CheckCheck,
   ChevronDown,
@@ -95,6 +97,12 @@ export default function VitrinePage() {
   const [comment, setComment] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Photo upload & lightbox state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadTargetProductId, setUploadTargetProductId] = useState<number | null>(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState<number | null>(null);
+  const [previewPhotoProduct, setPreviewPhotoProduct] = useState<VitrineProduct | null>(null);
+
   useEffect(() => {
     setMounted(true);
     if (!isAuthenticated()) {
@@ -108,16 +116,16 @@ export default function VitrinePage() {
     }
   }, [router]);
 
-  // Lock background scroll when modal is open
+  // Lock background scroll when modal or photo lightbox is open
   useEffect(() => {
-    if (modalProduct && modalStoreStock) {
+    if ((modalProduct && modalStoreStock) || previewPhotoProduct) {
       const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
       return () => {
         document.body.style.overflow = prevOverflow;
       };
     }
-  }, [modalProduct, modalStoreStock]);
+  }, [modalProduct, modalStoreStock, previewPhotoProduct]);
 
   // Debounce search for smooth mobile typing
   useEffect(() => {
@@ -203,6 +211,38 @@ export default function VitrinePage() {
       loadRequests();
     }
   }, [mounted, activeTab, loadRequests]);
+
+  function triggerPhotoUpload(productId: number) {
+    setUploadTargetProductId(productId);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+      fileInputRef.current.click();
+    }
+  }
+
+  async function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    const targetId = uploadTargetProductId;
+    if (!file || !targetId) return;
+
+    setUploadingPhotoId(targetId);
+    try {
+      const compressed = await compressImage(file, 1000, 0.82);
+      const res = await api.uploadProductPhoto(targetId, compressed);
+      setProducts((prev) =>
+        prev.map((p) => (p.product_id === targetId ? { ...p, photo_url: res.photo_url } : p))
+      );
+      setPreviewPhotoProduct((prev) =>
+        prev && prev.product_id === targetId ? { ...prev, photo_url: res.photo_url } : prev
+      );
+      showToast("Фото сохранено", "success");
+    } catch (error) {
+      showToast(getErrorMessage(error, "Не удалось загрузить фото"), "error");
+    } finally {
+      setUploadingPhotoId(null);
+      setUploadTargetProductId(null);
+    }
+  }
 
   function toggleProduct(productId: number) {
     setExpandedIds((prev) => ({
@@ -564,18 +604,24 @@ export default function VitrinePage() {
                       }}
                     >
                       {/* Clickable Product Row */}
-                      <button
-                        type="button"
+                      <div
+                        role="button"
+                        tabIndex={0}
                         onClick={() => toggleProduct(prod.product_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            toggleProduct(prod.product_id);
+                          }
+                        }}
                         style={{
                           width: "100%",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "space-between",
                           gap: 10,
-                          padding: "13px 14px",
+                          padding: "11px 14px",
                           background: isOpen ? "var(--bg-hover)" : "transparent",
-                          border: "none",
                           color: "var(--text-primary)",
                           cursor: "pointer",
                           textAlign: "left",
@@ -587,6 +633,49 @@ export default function VitrinePage() {
                           ) : (
                             <ChevronRight size={18} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
                           )}
+
+                          {/* Product photo thumbnail or camera upload button */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (prod.photo_url) {
+                                setPreviewPhotoProduct(prod);
+                              } else {
+                                triggerPhotoUpload(prod.product_id);
+                              }
+                            }}
+                            disabled={uploadingPhotoId === prod.product_id}
+                            aria-label={prod.photo_url ? "Открыть фото" : "Добавить фото"}
+                            style={{
+                              width: 44,
+                              height: 44,
+                              borderRadius: 8,
+                              border: "1px solid var(--border)",
+                              background: "var(--bg)",
+                              padding: 0,
+                              overflow: "hidden",
+                              flexShrink: 0,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: "pointer",
+                              color: "var(--text-muted)",
+                            }}
+                          >
+                            {uploadingPhotoId === prod.product_id ? (
+                              <span style={{ fontSize: 10, fontWeight: 700 }}>...</span>
+                            ) : prod.photo_url ? (
+                              <img
+                                src={prod.photo_url}
+                                alt={prod.sku}
+                                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                              />
+                            ) : (
+                              <Camera size={18} />
+                            )}
+                          </button>
+
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 15, fontWeight: 700, lineHeight: "20px" }}>
                               {prod.sku}
@@ -611,7 +700,7 @@ export default function VitrinePage() {
                         >
                           {prod.total_display_qty} шт
                         </div>
-                      </button>
+                      </div>
 
                       {/* Expanded Stores List */}
                       {isOpen && (
@@ -1209,6 +1298,117 @@ export default function VitrinePage() {
                 {submitting ? "Сохраняем..." : "Добавить в список на проверку"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden photo file input (opens camera or gallery on phone) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={handlePhotoSelected}
+      />
+
+      {/* Fullscreen Photo Lightbox */}
+      {previewPhotoProduct && previewPhotoProduct.photo_url && (
+        <div
+          className="modal-overlay"
+          onClick={() => setPreviewPhotoProduct(null)}
+          style={{
+            padding: 16,
+            background: "rgba(0, 0, 0, 0.85)",
+            overscrollBehavior: "contain",
+            touchAction: "none",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 480,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                color: "#fff",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700 }}>{previewPhotoProduct.sku}</div>
+                <div style={{ fontSize: 13, color: "rgba(255,255,255,0.75)" }}>
+                  {previewPhotoProduct.brand}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhotoProduct(null)}
+                style={{
+                  background: "rgba(255,255,255,0.14)",
+                  border: "none",
+                  borderRadius: 999,
+                  width: 38,
+                  height: 38,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#fff",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                width: "100%",
+                maxHeight: "70dvh",
+                borderRadius: 14,
+                overflow: "hidden",
+                background: "#111",
+                border: "1px solid rgba(255,255,255,0.15)",
+              }}
+            >
+              <img
+                src={previewPhotoProduct.photo_url}
+                alt={previewPhotoProduct.sku}
+                style={{
+                  width: "100%",
+                  maxHeight: "70dvh",
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => triggerPhotoUpload(previewPhotoProduct.product_id)}
+              disabled={uploadingPhotoId === previewPhotoProduct.product_id}
+              className="btn btn-primary"
+              style={{
+                width: "100%",
+                height: 46,
+                justifyContent: "center",
+                fontSize: 15,
+                fontWeight: 600,
+              }}
+            >
+              <Camera size={18} />
+              {uploadingPhotoId === previewPhotoProduct.product_id
+                ? "Загрузка..."
+                : "Заменить фото"}
+            </button>
           </div>
         </div>
       )}

@@ -1,12 +1,13 @@
 "use client";
-import React, { useEffect, useState, useCallback, Fragment } from "react";
+import React, { useEffect, useState, useCallback, useRef, Fragment } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import { api, Brand, BrandStat, Product, ProductInventoryOut, Store, UserMe } from "@/lib/api";
 import { isAuthenticated, getStoredUser } from "@/lib/auth";
+import { compressImage } from "@/lib/imageUpload";
 import { useTranslation } from "@/lib/i18n/LanguageContext";
 import { useToast } from "@/lib/ToastContext";
-import { Search, Plus, StoreIcon, ChevronDown, ChevronRight, ChevronLeft, PackageOpen, Package, FileUp, X, ShoppingCart, Trash2, Pencil, History, MoreVertical, RotateCcw } from "lucide-react";
+import { Search, Plus, StoreIcon, ChevronDown, ChevronRight, ChevronLeft, PackageOpen, Package, FileUp, X, ShoppingCart, Trash2, Pencil, History, MoreVertical, RotateCcw, Camera } from "lucide-react";
 import * as XLSX from "xlsx";
 import { createPortal } from "react-dom";
 
@@ -87,6 +88,56 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editForm, setEditForm] = useState({ sku: "", brand: "", price: "", store_price: "", warehouse_qty: "" });
   const [isEditModalOpen, setEditModalOpen] = useState(false);
+
+  const photoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadPhotoTargetId, setUploadPhotoTargetId] = useState<number | null>(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState<number | null>(null);
+  const [previewPhotoProduct, setPreviewPhotoProduct] = useState<Product | null>(null);
+
+  const triggerPhotoUpload = (productId: number) => {
+    setUploadPhotoTargetId(productId);
+    if (photoFileInputRef.current) {
+      photoFileInputRef.current.value = "";
+      photoFileInputRef.current.click();
+    }
+  };
+
+  const handlePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = uploadPhotoTargetId;
+    if (!file || !targetId) return;
+
+    setUploadingPhotoId(targetId);
+    try {
+      const compressed = await compressImage(file, 1000, 0.82);
+      const res = await api.uploadProductPhoto(targetId, compressed);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === targetId ? { ...item, photo_url: res.photo_url } : item))
+      );
+      setPreviewPhotoProduct((prev) =>
+        prev && prev.id === targetId ? { ...prev, photo_url: res.photo_url } : prev
+      );
+      showToast("Фото сохранено", "success");
+    } catch (err) {
+      showToast(getErrorMessage(err, "Не удалось загрузить фото"), "error");
+    } finally {
+      setUploadingPhotoId(null);
+      setUploadPhotoTargetId(null);
+    }
+  };
+
+  const handleDeletePhoto = async (productId: number) => {
+    try {
+      await api.deleteProductPhoto(productId);
+      setProducts((prev) =>
+        prev.map((item) => (item.id === productId ? { ...item, photo_url: null } : item))
+      );
+      setPreviewPhotoProduct(null);
+      showToast("Фото удалено", "success");
+    } catch (err) {
+      showToast(getErrorMessage(err, "Не удалось удалить фото"), "error");
+    }
+  };
 
   const [expandedRow, setExpandedRow] = useState<number | null>(null);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
@@ -710,6 +761,46 @@ export default function ProductsPage() {
                         <td data-label={t("products.col_sku")} style={{ fontWeight: 700, color: "var(--accent)", fontSize: 13 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                             {expandedRow === p.id ? <ChevronDown size={14} color="var(--text-muted)" /> : <ChevronRight size={14} color="var(--text-muted)" />}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (p.photo_url) {
+                                  setPreviewPhotoProduct(p);
+                                } else {
+                                  triggerPhotoUpload(p.id);
+                                }
+                              }}
+                              disabled={uploadingPhotoId === p.id}
+                              title={p.photo_url ? "Открыть фото" : "Добавить фото"}
+                              style={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: 6,
+                                border: "1px solid var(--border)",
+                                background: "var(--bg)",
+                                padding: 0,
+                                overflow: "hidden",
+                                flexShrink: 0,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                cursor: "pointer",
+                                color: "var(--text-muted)",
+                              }}
+                            >
+                              {uploadingPhotoId === p.id ? (
+                                <span style={{ fontSize: 10 }}>...</span>
+                              ) : p.photo_url ? (
+                                <img
+                                  src={p.photo_url}
+                                  alt={p.sku}
+                                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                                />
+                              ) : (
+                                <Camera size={14} />
+                              )}
+                            </button>
                             {p.sku}
                           </div>
                         </td>
@@ -1220,6 +1311,70 @@ export default function ProductsPage() {
                 <button type="submit" className="btn btn-primary">{t("common.save")}</button>
               </div>
             </form>
+          </div>
+        </div>
+      ), document.body)}
+
+      <input
+        ref={photoFileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={handlePhotoSelected}
+      />
+
+      {previewPhotoProduct && previewPhotoProduct.photo_url && typeof document !== "undefined" && createPortal((
+        <div
+          className="modal-overlay"
+          onClick={() => setPreviewPhotoProduct(null)}
+          style={{ background: "rgba(0,0,0,0.85)", padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 480, display: "flex", flexDirection: "column", gap: 12 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#fff" }}>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700 }}>{previewPhotoProduct.sku}</div>
+                <div style={{ fontSize: 13, color: "rgba(255,255,255,0.75)" }}>{previewPhotoProduct.brand}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhotoProduct(null)}
+                style={{ background: "rgba(255,255,255,0.14)", border: "none", borderRadius: 999, width: 38, height: 38, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", cursor: "pointer" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ borderRadius: 12, overflow: "hidden", background: "#111", border: "1px solid rgba(255,255,255,0.15)" }}>
+              <img
+                src={previewPhotoProduct.photo_url}
+                alt={previewPhotoProduct.sku}
+                style={{ width: "100%", maxHeight: "70dvh", objectFit: "contain", display: "block" }}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1, justifyContent: "center" }}
+                onClick={() => triggerPhotoUpload(previewPhotoProduct.id)}
+              >
+                <Camera size={16} />
+                Заменить фото
+              </button>
+              {user?.role === "owner" && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ color: "var(--red)", borderColor: "var(--red)" }}
+                  onClick={() => handleDeletePhoto(previewPhotoProduct.id)}
+                >
+                  <Trash2 size={16} />
+                  Удалить
+                </button>
+              )}
+            </div>
           </div>
         </div>
       ), document.body)}

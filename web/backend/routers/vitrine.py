@@ -225,6 +225,7 @@ async def list_vitrine_products(
             product_id=prod.id,
             sku=prod.sku,
             brand=prod.brand,
+            photo_url=prod.photo_url,
             total_display_qty=int(total_qty),
             stores=stores_by_product.get(prod.id, []),
         )

@@ -32,6 +32,8 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-warehouse}
     extra_hosts:
       - "api.telegram.org:149.154.166.110"
+    volumes:
+      - ./uploads:/app/uploads
     ports:
       - "127.0.0.1:8000:8000"
 

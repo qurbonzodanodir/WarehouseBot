@@ -9,6 +9,7 @@ class ProductOut(BaseModel):
     price: Decimal
     store_price: Decimal | None = None
     is_active: bool
+    photo_url: str | None = None
 
     model_config = {"from_attributes": True}
 

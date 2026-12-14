@@ -1,4 +1,9 @@
-from fastapi import APIRouter, HTTPException, Query, status
+import os
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select
 
@@ -18,6 +23,46 @@ from web.backend.schemas.products import (
 )
 
 router = APIRouter(prefix="/products", tags=["Products"])
+
+PRODUCTS_UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "uploads")) / "products"
+_ALLOWED_PHOTO_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+_MAX_PHOTO_BYTES = 5 * 1024 * 1024
+
+
+def _remove_photo_file(photo_url: str | None) -> None:
+    if not photo_url:
+        return
+    filename = Path(photo_url).name
+    if not filename:
+        return
+    target = PRODUCTS_UPLOAD_DIR / filename
+    try:
+        if target.is_file():
+            target.unlink()
+    except OSError:
+        pass
+
+
+@router.get(
+    "/photos/{filename}",
+    summary="Получить фото товара",
+)
+async def get_product_photo(filename: str) -> FileResponse:
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename")
+    file_path = PRODUCTS_UPLOAD_DIR / safe_name
+    if not file_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
+    return FileResponse(
+        path=file_path,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.post(
@@ -453,3 +498,73 @@ async def delete_product(
         product.is_active = False
         session.add(product)
         await session.commit()
+
+
+@router.post(
+    "/{product_id:int}/photo",
+    summary="Загрузить или обновить фото товара",
+)
+async def upload_product_photo(
+    product_id: int,
+    session: SessionDep,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+) -> dict[str, str]:
+    if current_user.role == UserRole.SELLER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    product = await session.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    content_type = (file.content_type or "").lower()
+    ext = _ALLOWED_PHOTO_TYPES.get(content_type)
+    if ext is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Поддерживаются только изображения JPG, PNG или WebP",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Пустой файл")
+    if len(data) > _MAX_PHOTO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Файл слишком большой (максимум 5 МБ)",
+        )
+
+    PRODUCTS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{product_id}_{uuid.uuid4().hex[:10]}{ext}"
+    target_path = PRODUCTS_UPLOAD_DIR / filename
+    target_path.write_bytes(data)
+
+    old_url = product.photo_url
+    product.photo_url = f"/api/products/photos/{filename}"
+    await session.commit()
+
+    _remove_photo_file(old_url)
+    return {"photo_url": product.photo_url}
+
+
+@router.delete(
+    "/{product_id:int}/photo",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Удалить фото товара (Owner/Admin)",
+)
+async def delete_product_photo(
+    product_id: int,
+    session: SessionDep,
+    current_user: CurrentUser,
+):
+    if current_user.role not in (UserRole.OWNER, UserRole.ADMIN):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    product = await session.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
+
+    old_url = product.photo_url
+    product.photo_url = None
+    await session.commit()
+    _remove_photo_file(old_url)

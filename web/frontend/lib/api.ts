@@ -94,11 +94,12 @@ async function request<T>(
   options: RequestInit = {},
   retried = false
 ): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const res = await fetch(`${getApiBase()}${path}`, {
     ...options,
     credentials: "include",
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...options.headers,
     },
   });
@@ -448,6 +449,17 @@ export const api = {
     request<Employee[]>(`/stores/vitrine-users?include_inactive=${includeInactive}`),
   createVitrineUser: (data: { name: string; email: string; password: string }) =>
     request<Employee>("/stores/vitrine-users", { method: "POST", body: JSON.stringify(data) }),
+
+  uploadProductPhoto: (productId: number, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<{ photo_url: string }>(`/products/${productId}/photo`, {
+      method: "POST",
+      body: formData,
+    });
+  },
+  deleteProductPhoto: (productId: number) =>
+    request<void>(`/products/${productId}/photo`, { method: "DELETE" }),
 };
 
 export interface PaginatedResponse<T> {
@@ -511,6 +523,7 @@ export interface Product {
   price: number;
   store_price: number | null;
   is_active: boolean;
+  photo_url?: string | null;
 }
 
 export interface ProductPicker {
@@ -777,6 +790,7 @@ export interface VitrineProduct {
   product_id: number;
   sku: string;
   brand: string;
+  photo_url?: string | null;
   total_display_qty: number;
   stores: VitrineStoreStock[];
 }

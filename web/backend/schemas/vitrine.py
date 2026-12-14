@@ -15,6 +15,7 @@ class VitrineProductOut(BaseModel):
     product_id: int
     sku: str
     brand: str
+    photo_url: str | None = None
     total_display_qty: int
     stores: list[VitrineStoreStockOut]
 
